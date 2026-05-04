@@ -1,0 +1,36 @@
+name: "Download and Split Large File"
+
+on:
+  workflow_dispatch:
+    inputs:
+      file_id:
+        description: 'Your Google Drive File ID (The long code from the link)'
+        required: true
+        default: ''
+
+jobs:
+  process-file:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download Large File from Google Drive
+        run: |
+          FILE_ID="${{ github.event.inputs.file_id }}"
+          # This command gets a confirmation code for large files and then downloads the actual file
+          wget --load-cookies /tmp/cookies.txt "https://docs.google.com/uc?export=download&confirm=$(wget --quiet --save-cookies /tmp/cookies.txt --keep-session-cookies --no-check-certificate "https://google.com" -O- | sed -rn 's/.*confirm=([0-9A-Za-z_]+).*/\1\n/p')&id=$FILE_ID" -O large_file_to_split && rm -rf /tmp/cookies.txt
+
+      - name: Split file into 400MB chunks
+        run: |
+          mkdir -p chunks
+          split -b 400M large_file_to_split chunks/part_
+
+      - name: Create Release and Upload Chunks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="v$(date +'%Y%m%d%H%M%S')"
+          gh release create "$TAG_NAME" chunks/* --title "File Parts - $TAG_NAME" --notes "Download all parts and join them."
